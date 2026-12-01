@@ -913,8 +913,82 @@ def bind_binary_tensor_methods():
     Tensor.div = div
     Tensor.__truediv__ = div
 
-# Step 43 - bind_movement_tensor_methods (not yet solved)
-# TODO: implement
+# Step 43 - bind_movement_tensor_methods
+def bind_movement_tensor_methods():
+    perm_fwd, perm_bwd = permute_function_forward_backward()
+
+    def _expand_forward(ctx, x, shape=None, **kwargs):
+        target = shape if shape is not None else kwargs.get("shape")
+        return expand_function_forward(ctx, x, tuple(target))
+
+    def _permute_forward(ctx, x, order=None, **kwargs):
+        axes = order if order is not None else kwargs.get("order")
+        return perm_fwd(ctx, x, tuple(axes))
+
+    Expand = type(
+        "Expand",
+        (Function,),
+        {
+            "forward": _expand_forward,
+            "backward": expand_function_backward,
+        },
+    )
+    Permute = type(
+        "Permute",
+        (Function,),
+        {
+            "forward": _permute_forward,
+            "backward": perm_bwd,
+        },
+    )
+
+    def _get_buf(t):
+        for attr in ("lazydata", "data", "_lazydata"):
+            if hasattr(t, attr):
+                val = getattr(t, attr)
+                if isinstance(val, LazyBuffer):
+                    return val
+                if isinstance(val, np.ndarray):
+                    return LazyBuffer(val)
+        return LazyBuffer(np.asarray(t, dtype=np.float32))
+
+    def _wrap(out_buf, parent, ctx):
+        buf = out_buf if isinstance(out_buf, LazyBuffer) else LazyBuffer(np.asarray(out_buf, dtype=np.float32))
+        t = Tensor.__new__(Tensor)
+        t.lazydata = buf
+        t.requires_grad = getattr(parent, "requires_grad", False)
+        t.grad = None
+        t._ctx = ctx
+        return t
+
+    def _apply_movement(func_cls, self, arg_name, *args, **kwargs):
+        val = args[0] if args else kwargs[arg_name]
+        val_tuple = tuple(int(d) for d in val) if isinstance(val, (tuple, list, np.ndarray)) else (int(val),)
+        apply_fn = globals().get("function_apply")
+        if callable(apply_fn):
+            try:
+                return apply_fn(func_cls, self, val_tuple)
+            except TypeError:
+                pass
+        ctx = object.__new__(func_cls)
+        ctx.parents = (self,)
+        out_buf = ctx.forward(_get_buf(self), val_tuple)
+        return _wrap(out_buf, self, ctx)
+
+    def reshape(self, *args, **kwargs):
+        return _apply_movement(Reshape, self, "shape", *args, **kwargs)
+
+    def expand(self, *args, **kwargs):
+        return _apply_movement(Expand, self, "shape", *args, **kwargs)
+
+    def permute(self, *args, **kwargs):
+        return _apply_movement(Permute, self, "order", *args, **kwargs)
+
+    return {
+        "reshape": reshape,
+        "expand": expand,
+        "permute": permute,
+    }
 
 # Step 44 - bind_reduce_tensor_methods (not yet solved)
 # TODO: implement
