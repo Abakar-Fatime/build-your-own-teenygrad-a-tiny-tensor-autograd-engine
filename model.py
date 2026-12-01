@@ -859,8 +859,23 @@ def bind_unary_tensor_methods():
         "sigmoid": _make(Sigmoid),
     }
 
-# Step 41 - broadcasted (not yet solved)
-# TODO: implement
+# Step 41 - broadcasted
+def broadcasted(x, y):
+    target_shape = np.broadcast_shapes(x.shape, y.shape)
+
+    def _to_shape(t):
+        if t.shape == target_shape:
+            return t
+        cur = t
+        if len(cur.shape) < len(target_shape) and hasattr(cur, "reshape"):
+            padded_shape = (1,) * (len(target_shape) - len(cur.shape)) + tuple(cur.shape)
+            cur = cur.reshape(padded_shape)
+        if hasattr(cur, "expand"):
+            return cur.expand(target_shape)
+        expanded = np.broadcast_to(t.data._np, target_shape)
+        return tensor_from_data(np.array(expanded, dtype=np.float32), requires_grad=t.requires_grad)
+
+    return _to_shape(x), _to_shape(y)
 
 # Step 42 - bind_binary_tensor_methods (not yet solved)
 # TODO: implement
