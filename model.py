@@ -795,8 +795,22 @@ def tensor_randn(shape, seed=0, requires_grad=False):
     z = np.sqrt(-2.0 * np.log(u1)) * np.cos(2.0 * np.pi * u2)
     return Tensor(LazyBuffer(z.astype(np.float32)), requires_grad=requires_grad)
 
-# Step 38 - build_topological_order (not yet solved)
-# TODO: implement
+# Step 38 - build_topological_order
+def build_topological_order(tensor):
+    visited = set()
+    order = []
+
+    def dfs(node):
+        visited.add(id(node))
+        ctx = getattr(node, "_ctx", None)
+        if ctx is not None and getattr(ctx, "parents", None) is not None:
+            for parent in ctx.parents:
+                if id(parent) not in visited:
+                    dfs(parent)
+        order.append(node)
+
+    dfs(tensor)
+    return order
 
 # Step 39 - tensor_backward (not yet solved)
 # TODO: implement
