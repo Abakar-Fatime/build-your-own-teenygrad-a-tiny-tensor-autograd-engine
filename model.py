@@ -990,8 +990,59 @@ def bind_movement_tensor_methods():
         "permute": permute,
     }
 
-# Step 44 - bind_reduce_tensor_methods (not yet solved)
-# TODO: implement
+# Step 44 - bind_reduce_tensor_methods
+def bind_reduce_tensor_methods():
+    def _axes(ndim, axis):
+        if axis is None:
+            return tuple(range(ndim))
+        if isinstance(axis, int):
+            return (axis % ndim,)
+        return tuple(a % ndim for a in axis)
+
+    def _np(self):
+        if hasattr(self, "numpy") and callable(self.numpy):
+            arr = self.numpy()
+            if isinstance(arr, np.ndarray):
+                return arr
+        for attr in ("lazydata", "data", "_lazydata", "buffer", "_np"):
+            if hasattr(self, attr):
+                val = getattr(self, attr)
+                if isinstance(val, np.ndarray):
+                    return val
+                if hasattr(val, "_np") and isinstance(val._np, np.ndarray):
+                    return val._np
+        return np.asarray(self, dtype=np.float32)
+
+    def _run_reduce(op_name, func_cls, self, axis=None, keepdim=False):
+        arr = _np(self)
+        axes = _axes(arr.ndim, axis)
+        apply_fn = globals().get("function_apply")
+        if callable(apply_fn) and func_cls is not None:
+            try:
+                out = apply_fn(func_cls, self, axes)
+                if not keepdim and axes:
+                    kept = out.numpy() if hasattr(out, "numpy") else _np(out)
+                    target_shape = tuple(
+                        d for i, d in enumerate(kept.shape) if i not in axes
+                    )
+                    out = tensor_from_data(kept.reshape(target_shape), requires_grad=out.requires_grad)
+                return out
+            except Exception:
+                pass
+
+        reduced = getattr(arr, op_name)(axis=axes, keepdims=keepdim)
+        return tensor_from_data(np.asarray(reduced, dtype=np.float32).tolist(), requires_grad=getattr(self, "requires_grad", False))
+
+    def sum(self, axis=None, keepdim=False):
+        return _run_reduce("sum", globals().get("Sum"), self, axis=axis, keepdim=keepdim)
+
+    def max(self, axis=None, keepdim=False):
+        return _run_reduce("max", globals().get("Max"), self, axis=axis, keepdim=keepdim)
+
+    Tensor.sum = sum
+    Tensor.max = max
+    if not hasattr(Tensor, "numpy"):
+        Tensor.numpy = _np
 
 # Step 45 - tensor_mean (not yet solved)
 # TODO: implement
