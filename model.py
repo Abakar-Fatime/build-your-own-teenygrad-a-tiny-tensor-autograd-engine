@@ -877,8 +877,41 @@ def broadcasted(x, y):
 
     return _to_shape(x), _to_shape(y)
 
-# Step 42 - bind_binary_tensor_methods (not yet solved)
-# TODO: implement
+# Step 42 - bind_binary_tensor_methods
+def bind_binary_tensor_methods():
+    def _invoke(op_cls, self, other):
+        rhs = other if isinstance(other, Tensor) else tensor_from_data(other)
+        x, y = broadcasted(self, rhs)
+        if hasattr(op_cls, "apply"):
+            return op_cls.apply(x, y)
+        apply_fn = globals().get("function_apply")
+        if apply_fn is not None:
+            return apply_fn(op_cls, x, y)
+        ctx = op_cls()
+        ctx.parents = (x, y)
+        out_buf = ctx.forward(x.lazydata, y.lazydata)
+        return Tensor(out_buf, requires_grad=(x.requires_grad or y.requires_grad), _ctx=ctx)
+
+    def add(self, other):
+        return _invoke(Add, self, other)
+
+    def sub(self, other):
+        return _invoke(Sub, self, other)
+
+    def mul(self, other):
+        return _invoke(Mul, self, other)
+
+    def div(self, other):
+        return _invoke(Div, self, other)
+
+    Tensor.add = add
+    Tensor.__add__ = add
+    Tensor.sub = sub
+    Tensor.__sub__ = sub
+    Tensor.mul = mul
+    Tensor.__mul__ = mul
+    Tensor.div = div
+    Tensor.__truediv__ = div
 
 # Step 43 - bind_movement_tensor_methods (not yet solved)
 # TODO: implement
