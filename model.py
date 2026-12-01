@@ -834,8 +834,30 @@ def tensor_backward(tensor):
             else:
                 parent.grad = Tensor(LazyBuffer(parent.grad.data._np + g_buf._np))
 
-# Step 40 - bind_unary_tensor_methods (not yet solved)
-# TODO: implement
+# Step 40 - bind_unary_tensor_methods
+def bind_unary_tensor_methods():
+    apply_fn = globals().get("function_apply")
+    if apply_fn is None:
+        def apply_fn(func_cls, *tensors):
+            ctx = func_cls()
+            ctx.parents = tensors
+            out_buf = ctx.forward(*(t.lazydata for t in tensors))
+            requires_grad = any(getattr(t, "requires_grad", False) for t in tensors)
+            return Tensor(out_buf, requires_grad=requires_grad, _ctx=ctx)
+
+    def _make(func_cls):
+        def method(t):
+            return apply_fn(func_cls, t)
+        return method
+
+    return {
+        "neg": _make(Neg),
+        "relu": _make(Relu),
+        "log": _make(Log),
+        "exp": _make(Exp),
+        "sqrt": _make(Sqrt),
+        "sigmoid": _make(Sigmoid),
+    }
 
 # Step 41 - broadcasted (not yet solved)
 # TODO: implement
