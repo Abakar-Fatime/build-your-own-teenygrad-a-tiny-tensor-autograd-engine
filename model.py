@@ -705,8 +705,18 @@ def expand_function_forward(ctx, x, shape):
     out = np.broadcast_to(x._np, new_shape)
     return LazyBuffer(np.ascontiguousarray(out))
 
-# Step 32 - expand_function_backward (not yet solved)
-# TODO: implement
+# Step 32 - expand_function_backward
+def expand_function_backward(ctx, grad_output):
+    input_shape = tuple(ctx.input_shape)
+    grad_shape = grad_output.shape
+    pad_len = max(0, len(grad_shape) - len(input_shape))
+    padded_in = (1,) * pad_len + input_shape
+    axes = tuple(
+        i for i in range(len(grad_shape))
+        if padded_in[i] == 1 and grad_shape[i] != 1
+    )
+    reduced = np.sum(grad_output._np, axis=axes, keepdims=True) if axes else grad_output._np
+    return LazyBuffer(np.ascontiguousarray(reduced.reshape(input_shape)))
 
 # Step 33 - permute_function_forward_backward (not yet solved)
 # TODO: implement
